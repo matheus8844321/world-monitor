@@ -4,8 +4,14 @@
 <meta charset="utf-8">
 <!-- Segurança: CSP estrita por hash do script/style inline (sem liberar inline genérico).
      Ao editar o script ou o CSS inline, recalcular os sha256 abaixo, senão o navegador bloqueia.
-     Links externos só são renderizados se forem https válido (safeHttpsUrl). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-a7xVQMSPFOuyKe720QP97R5pVVAVJpbnyCEKPzGA8AA='; style-src 'sha256-AaC2GhcPX8PWoBr07Joyc0uxAnhIEUoxlZMY7PUt0Vo=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests">
+     Nenhum recurso externo é carregado: fontes são as do sistema (sem Google Fonts,
+     que via o IP de cada leitor), imagens só data:, rede bloqueada (connect-src 'none').
+     Links de fonte só viram link se forem https válido (safeHttpsUrl) e exibem o
+     domínio real ao lado do nome, para o nome não esconder destino falso.
+     Clickjacking/HSTS/X-Content-Type-Options só existem como header HTTP
+     (frame-ancestors, X-Frame-Options etc. são ignorados em <meta>); o GitHub Pages
+     não permite headers personalizados, então isso depende da hospedagem, não da página. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Bp0lcTiYnsOcTRc8Zfd4l7D+mS1X6q9RkS45pID2WIk='; style-src 'sha256-d1aQko7ELdXig2p9FnAQf1EXyuY6cofrnSQV3wgrb/k='; font-src 'none'; img-src data:; media-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
@@ -13,9 +19,6 @@
 <meta name="theme-color" content="#111827">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='44' fill='%23111827' stroke='%23e0455a' stroke-width='5'/%3E%3Cellipse cx='50' cy='50' rx='44' ry='16' fill='none' stroke='%237fb0e8' stroke-width='3'/%3E%3Cellipse cx='50' cy='50' rx='16' ry='44' fill='none' stroke='%237fb0e8' stroke-width='3'/%3E%3C/svg%3E">
 <title>WORLD MONITOR — O mundo em perspectiva</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 /* ============ WORLD MONITOR — sistema visual ============ */
 :root{
@@ -28,9 +31,9 @@
   --blue:#3d6fb8; --sky:#7fb0e8; --ok:#0e9f6e; --mid:#d97706;
   --shadow:0 24px 60px -24px rgba(0,0,0,.65);
   --radius:18px;
-  --font-ui:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;
-  --font-serif:"Source Serif 4",Georgia,"Times New Roman",serif;
-  --font-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,monospace;
+  --font-ui:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --font-serif:Georgia,"Times New Roman",Times,serif;
+  --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --wrap:1180px;
 }
 html[data-theme="light"]{
@@ -289,6 +292,7 @@ footer.site .cats-foot button:hover{color:var(--ink);border-color:var(--accent-b
 .verify li::before{content:"↗";color:var(--accent-bright);font-weight:700}
 .verify a{font-weight:700;text-decoration:underline dotted;text-underline-offset:4px;overflow-wrap:anywhere}
 .verify .src-date{color:var(--faint);font-family:var(--font-mono);font-size:11.5px}
+.verify .src-host{color:var(--faint);font-family:var(--font-mono);font-size:11.5px;font-weight:400;overflow-wrap:anywhere}
 .related{margin-top:48px}
 .related .grid{margin-top:20px}
 @media(min-width:700px){.related .grid{grid-template-columns:repeat(2,1fr)}}
@@ -418,14 +422,19 @@ var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matche
 
 function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){
   return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
-/* Só vira link URL absoluta https válida, sem usuário/senha embutidos.
+/* Só vira link URL absoluta https válida, sem usuário/senha embutidos,
+   sem porta fora do padrão, sem IP literal e com domínio de verdade.
    Qualquer outra coisa (http, javascript:, data:, relativa, inválida)
-   é exibida como texto simples, sem href. */
+   é exibida como texto simples, sem href. O domínio real (hostname já
+   normalizado pelo navegador, punycode incluído) vai exibido ao lado do
+   nome da fonte, para um nome conhecido não esconder destino falso. */
 function safeHttpsUrl(raw){
   try{
     var u = new URL(String(raw==null?"":raw).trim());
-    if(u.protocol !== "https:" || !u.hostname || u.username || u.password) return null;
-    return u.href;
+    if(u.protocol !== "https:" || !u.hostname || u.username || u.password || u.port) return null;
+    if(u.hostname.indexOf(".") < 0) return null;
+    if(/^\d{1,3}(\.\d{1,3}){3}$/.test(u.hostname)) return null;
+    return { href: u.href, host: u.hostname };
   }catch(e){ return null; }
 }
 function highlight(text,q){
@@ -748,9 +757,9 @@ function renderArticle(slug){
     + '<p class="note">'+esc(a.verification_note)+'</p>'
     + '<h3>Fontes</h3><ul>'
     + (a.sources||[]).map(function(s){
-        var href = safeHttpsUrl(s.url);
-        var label = href
-          ? '<a href="'+esc(href)+'" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">'+esc(s.name)+'</a>'
+        var link = safeHttpsUrl(s.url);
+        var label = link
+          ? '<a href="'+esc(link.href)+'" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">'+esc(s.name)+' <span class="src-host">('+esc(link.host)+')</span></a>'
           : '<span>'+esc(s.name)+'</span>';
         return '<li>'+label+'<span class="src-date">'+esc(s.date)+'</span></li>';
       }).join("")
