@@ -3,15 +3,25 @@
 <head>
 <meta charset="utf-8">
 <!-- Segurança: CSP estrita por hash do script/style inline (sem liberar inline genérico).
-     Ao editar o script ou o CSS inline, recalcular os sha256 abaixo, senão o navegador bloqueia.
+     Ao editar o script ou o CSS inline, recalcular os sha256 abaixo, senão o navegador bloqueia
+     (conferência: sha256 em base64 do conteúdo exato dos blocos de script e de style;
+     isso é o que um CI do repositório deve validar antes do merge — a página sozinha não roda CI).
+     Sem nenhum atributo de estilo inline no HTML nem no HTML gerado: a CSP só autoriza o bloco de CSS por hash,
+     então estilo inline seria bloqueado; variações vão por classe (ex.: cor da editoria, atraso do reveal).
+     Trusted Types exigido (require-trusted-types-for): todo innerHTML passa pela política
+     "world-monitor" (setHTML); uma atribuição direta de string a innerHTML é recusada pelo navegador.
+     Busca limitada a 80 caracteres (maxlength + corte no JS) para colar texto gigante não
+     re-renderizar a página com megabytes reinjetados no campo.
      Nenhum recurso externo é carregado: fontes são as do sistema (sem Google Fonts,
      que via o IP de cada leitor), imagens só data:, rede bloqueada (connect-src 'none').
      Links de fonte só viram link se forem https válido (safeHttpsUrl) e exibem o
      domínio real ao lado do nome, para o nome não esconder destino falso.
-     Clickjacking/HSTS/X-Content-Type-Options só existem como header HTTP
+     Clickjacking/HSTS/X-Content-Type-Options/Permissions-Policy só existem como header HTTP
      (frame-ancestors, X-Frame-Options etc. são ignorados em <meta>); o GitHub Pages
-     não permite headers personalizados, então isso depende da hospedagem, não da página. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Bp0lcTiYnsOcTRc8Zfd4l7D+mS1X6q9RkS45pID2WIk='; style-src 'sha256-d1aQko7ELdXig2p9FnAQf1EXyuY6cofrnSQV3wgrb/k='; font-src 'none'; img-src data:; media-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests">
+     não permite headers personalizados, então isso depende da hospedagem, não da página.
+     Sem frame-busting em JS de propósito: a página também roda embutida em iframe legítimo,
+     e tentar navegar o topo quebraria essa exibição sem substituir o header. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-bBUKQRnGKq0JOZDfoeo7/Dp0/cm7pKdUBFv50fMAnwk='; style-src 'sha256-tlIIVsyR/A2IL0ldTXWe7YExXiQTWyKvYKEVTm8ff0o='; font-src 'none'; img-src data:; media-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; trusted-types world-monitor; require-trusted-types-for 'script'; upgrade-insecure-requests">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
@@ -180,9 +190,14 @@ h2.sec{font-size:clamp(22px,3.4vw,30px);font-weight:900;letter-spacing:-.01em;ma
 h2.sec::after{content:"";flex:1;height:2px;background:linear-gradient(90deg,var(--accent),transparent)}
 .sec-sub{margin:6px 0 0;color:var(--faint);font-size:13.5px;font-family:var(--font-mono)}
 
-/* revelar ao rolar */
+/* revelar ao rolar (atraso por classe, nunca por estilo inline: a CSP bloquearia) */
 .reveal{transform:translateY(22px)}
 .reveal.in{transform:none;transition:transform .6s cubic-bezier(.2,.7,.2,1)}
+.reveal.d1{transition-delay:55ms}.reveal.d2{transition-delay:110ms}
+.reveal.d3{transition-delay:165ms}.reveal.d4{transition-delay:220ms}
+.reveal.d5{transition-delay:275ms}
+/* campo temporário do copiar (fallback), fora da vista sem estilo inline */
+.copy-fallback{position:fixed;left:-9999px;top:0;opacity:0}
 
 /* ---------- capa: manchete + coluna lateral ---------- */
 .front{display:grid;gap:22px;padding-block:clamp(22px,4vw,38px)}
@@ -416,8 +431,25 @@ function catClass(c){
     .toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"");
   return slug ? "cat-" + slug : "";
 }
+var SEARCH_MAX = 80; /* teto da busca: maxlength no campo + corte aqui */
 var state = { category:"Capa", search:"", order:"edicao" };
 var app = document.getElementById("app");
+/* Trusted Types: a CSP exige (require-trusted-types-for) e só autoriza a
+   política "world-monitor". Todo innerHTML passa por setHTML; atribuir uma
+   string direto a innerHTML em código futuro é recusado pelo navegador,
+   em vez de virar XSS silencioso se alguém esquecer o esc().
+   Sem suporte à API (navegador antigo), cai para a string já escapada. */
+var ttPolicy = null;
+try{
+  if(window.trustedTypes && window.trustedTypes.createPolicy){
+    ttPolicy = window.trustedTypes.createPolicy("world-monitor", {
+      createHTML: function(s){ return s; }
+    });
+  }
+}catch(e){ ttPolicy = null; }
+function setHTML(el, html){
+  el.innerHTML = ttPolicy ? ttPolicy.createHTML(html) : html;
+}
 var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){
@@ -486,7 +518,7 @@ document.getElementById("theme-btn").addEventListener("click", function(){
   var items = ARTICLES.map(function(a){
     return '<span class="tick-item">'+esc(a.title)+'</span>';
   }).join("");
-  track.innerHTML = items + items; /* duplicado para o laço contínuo */
+  setHTML(track, items + items); /* duplicado para o laço contínuo */
   document.getElementById("stat-total").textContent = ARTICLES.length;
   document.getElementById("stat-cats").textContent = CATEGORIES.length;
   var latest = Math.max.apply(null, ARTICLES.map(function(a){ return a.fetched_at; }));
@@ -554,7 +586,7 @@ var io = ("IntersectionObserver" in window && !reducedMotion)
   : null;
 function observeReveals(root){
   root.querySelectorAll(".reveal").forEach(function(el, i){
-    if(io){ el.style.transitionDelay = Math.min(i%6,5)*55 + "ms"; io.observe(el); }
+    if(io){ var d = Math.min(i%6,5); if(d) el.classList.add("d"+d); io.observe(el); }
     else el.classList.add("in");
   });
 }
@@ -571,7 +603,7 @@ function navbarHTML(){
   h += '</nav><div class="tools">'
      + '<div class="searchbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>'
      + '<label class="sr-only" for="busca">Buscar na edição</label>'
-     + '<input id="busca" type="search" placeholder="Buscar na edição…" value="'+esc(state.search)+'" autocomplete="off"></div>'
+     + '<input id="busca" type="search" placeholder="Buscar na edição…" value="'+esc(state.search)+'" autocomplete="off" maxlength="'+SEARCH_MAX+'" inputmode="search" enterkeyhint="search"></div>'
      + '<label class="sr-only" for="ordem">Ordenar matérias</label>'
      + '<select id="ordem" aria-label="Ordenar matérias">'
      +   '<option value="edicao"'+(state.order==="edicao"?" selected":"")+'>Ordem da edição</option>'
@@ -645,7 +677,7 @@ function sorted(list){
 }
 function renderHome(){
   var hero = ARTICLES[0];
-  var q = state.search.trim().toLowerCase();
+  var q = state.search.slice(0, SEARCH_MAX).trim().toLowerCase();
   var isFront = state.category==="Capa" && !q;
   var filtered;
   if(q){
@@ -690,12 +722,12 @@ function renderHome(){
             : "Não há matéria nesta editoria na edição atual.") + '</div>';
   }
   h += '</section></main>' + footerHTML();
-  app.innerHTML = h;
+  setHTML(app, h);
   observeReveals(app);
 
   var input = document.getElementById("busca");
   input.addEventListener("input", function(){
-    state.search = input.value;
+    state.search = input.value.slice(0, SEARCH_MAX);
     var pos = input.selectionStart;
     renderHome();
     var again = document.getElementById("busca");
@@ -781,7 +813,7 @@ function renderArticle(slug){
        + '<div class="grid">' + related.map(function(r){ return cardHTML(r,""); }).join("") + '</div></section>';
   }
   h += '</article></main>' + footerHTML();
-  app.innerHTML = h;
+  setHTML(app, h);
   observeReveals(app);
   window.scrollTo(0,0);
 
@@ -791,7 +823,7 @@ function renderArticle(slug){
     function done(){ toast("Resumo copiado"); }
     function fallback(){
       var ta = document.createElement("textarea");
-      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      ta.value = text; ta.className = "copy-fallback"; ta.setAttribute("aria-hidden","true");
       document.body.appendChild(ta); ta.select();
       try{ document.execCommand("copy"); done(); }
       catch(e){ toast("Não foi possível copiar"); }
@@ -807,7 +839,7 @@ function renderArticle(slug){
 function route(){
   var m = location.hash.match(/^#\/materia\/(.+)$/);
   var slug = null;
-  if(m){ try{ slug = decodeURIComponent(m[1]); }catch(e){ slug = null; } }
+  if(m && m[1].length <= 300){ try{ slug = decodeURIComponent(m[1]); }catch(e){ slug = null; } }
   var render = function(){
     if(slug){ renderArticle(slug); }
     else { document.title = "WORLD MONITOR — O mundo em perspectiva"; renderHome(); }
@@ -853,6 +885,8 @@ document.addEventListener("keydown", function(ev){
 /* ================= progresso + voltar ao topo ================= */
 var progressEl = document.getElementById("progress");
 var toTop = document.getElementById("to-top");
+/* transform via CSSOM (valor contínuo da rolagem): não é atributo de estilo
+   inline no HTML, então não conflita com o style-src por hash da CSP. */
 function updateProgress(){
   var isArticle = /^#\/materia\//.test(location.hash);
   var max = document.documentElement.scrollHeight - window.innerHeight;
