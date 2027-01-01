@@ -2,6 +2,11 @@
 <html lang="pt-BR" data-theme="dark">
 <head>
 <meta charset="utf-8">
+<!-- Segurança: CSP estrita por hash do script/style inline (sem liberar inline genérico).
+     Ao editar o script ou o CSS inline, recalcular os sha256 abaixo, senão o navegador bloqueia.
+     Links externos só são renderizados se forem https válido (safeHttpsUrl). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-a7xVQMSPFOuyKe720QP97R5pVVAVJpbnyCEKPzGA8AA='; style-src 'sha256-AaC2GhcPX8PWoBr07Joyc0uxAnhIEUoxlZMY7PUt0Vo=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
 <meta name="description" content="WORLD MONITOR — O mundo em perspectiva. Edição de 01 de janeiro de 2027, com fontes e classificação de verificação.">
@@ -149,7 +154,13 @@ select#ordem{max-width:46vw;min-width:0;border-radius:999px;border:1px solid var
 }
 
 /* ---------- elementos comuns ---------- */
-.cat-tag{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.15em;color:var(--accent-ink)}
+.cat-tag{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.15em;color:var(--cat,var(--accent-ink))}
+.meta-row.spaced{margin-top:14px}
+/* cor por editoria via classe (CSP sem style inline) */
+.cat-brasil{--cat:#2fbf8f}.cat-internacional{--cat:#7fb0e8}.cat-economia{--cat:#e0a83c}
+.cat-mercados-financeiros{--cat:#4cc3ff}.cat-tecnologia-e-ia{--cat:#b18cff}
+.cat-ciencia-e-meio-ambiente{--cat:#57d977}.cat-ciberseguranca{--cat:#e0455a}
+.cat-negocios{--cat:#ff9f5a}.cat-infraestrutura{--cat:#c9a86a}.cat-sociedade{--cat:#ff7fb0}
 .badge{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:3px 10px;
   font-size:10.5px;font-weight:700;letter-spacing:.05em;color:#fff;text-transform:uppercase}
 .badge::before{content:"";width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.9)}
@@ -396,18 +407,27 @@ var ARTICLES = [{"slug": "salario-minimo-de-r-1743-entra-em-vigor-hoje-0", "cate
 /* ================= utilidades ================= */
 var CATEGORIES = [];
 ARTICLES.forEach(function(a){ if(CATEGORIES.indexOf(a.category) < 0) CATEGORIES.push(a.category); });
-var CAT_COLORS = {
-  "Brasil":"#2fbf8f","Internacional":"#7fb0e8","Economia":"#e0a83c",
-  "Mercados Financeiros":"#4cc3ff","Tecnologia e IA":"#b18cff",
-  "Ciência e Meio Ambiente":"#57d977","Cibersegurança":"#e0455a",
-  "Negócios":"#ff9f5a","Infraestrutura":"#c9a86a","Sociedade":"#ff7fb0"
-};
+function catClass(c){
+  var slug = String(c||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+    .toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"");
+  return slug ? "cat-" + slug : "";
+}
 var state = { category:"Capa", search:"", order:"edicao" };
 var app = document.getElementById("app");
 var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){
   return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+/* Só vira link URL absoluta https válida, sem usuário/senha embutidos.
+   Qualquer outra coisa (http, javascript:, data:, relativa, inválida)
+   é exibida como texto simples, sem href. */
+function safeHttpsUrl(raw){
+  try{
+    var u = new URL(String(raw==null?"":raw).trim());
+    if(u.protocol !== "https:" || !u.hostname || u.username || u.password) return null;
+    return u.href;
+  }catch(e){ return null; }
+}
 function highlight(text,q){
   var safe = esc(text);
   if(!q) return safe;
@@ -425,7 +445,7 @@ function badge(v){
   var cls = v==="CONFIRMADA" ? "ok" : (v==="PARCIALMENTE CONFIRMADA" ? "mid" : "low");
   return '<span class="badge '+cls+'">'+esc(v)+'</span>';
 }
-function catTag(c){ return '<span class="cat-tag" style="color:'+(CAT_COLORS[c]||"var(--accent-ink)")+'">'+esc(c)+'</span>'; }
+function catTag(c){ return '<span class="cat-tag '+catClass(c)+'">'+esc(c)+'</span>'; }
 function readMore(){ return '<span class="read-more">Leia a matéria completa <span class="arr" aria-hidden="true">→</span></span>'; }
 function toast(msg){
   var t = document.getElementById("toast");
@@ -552,7 +572,7 @@ function navbarHTML(){
   return h;
 }
 function cardHTML(a, q){
-  return '<article class="card reveal" style="--cat:'+(CAT_COLORS[a.category]||"var(--accent)")+'">'
+  return '<article class="card reveal '+catClass(a.category)+'">'
     + '<span class="glyph" aria-hidden="true">'+esc(a.category.charAt(0))+'</span>'
     + '<div class="meta-row">'+catTag(a.category)+badge(a.verification)+'</div>'
     + '<button type="button" class="card-btn" data-open="'+esc(a.slug)+'">'
@@ -560,7 +580,7 @@ function cardHTML(a, q){
     +   '<span class="s">'+highlight(a.summary,q)+'</span>'
     +   readMore()
     + '</button>'
-    + '<div class="meta-row" style="margin-top:14px"><span class="when">'+esc(fmtDateTime(a.fetched_at))+'</span>'
+    + '<div class="meta-row spaced"><span class="when">'+esc(fmtDateTime(a.fetched_at))+'</span>'
     + '<span class="readtime">· '+readMinutes(a)+' min de leitura</span></div>'
     + '</article>';
 }
@@ -728,8 +748,11 @@ function renderArticle(slug){
     + '<p class="note">'+esc(a.verification_note)+'</p>'
     + '<h3>Fontes</h3><ul>'
     + (a.sources||[]).map(function(s){
-        return '<li><a href="'+esc(s.url)+'" target="_blank" rel="noreferrer">'+esc(s.name)+'</a>'
-             + '<span class="src-date">'+esc(s.date)+'</span></li>';
+        var href = safeHttpsUrl(s.url);
+        var label = href
+          ? '<a href="'+esc(href)+'" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">'+esc(s.name)+'</a>'
+          : '<span>'+esc(s.name)+'</span>';
+        return '<li>'+label+'<span class="src-date">'+esc(s.date)+'</span></li>';
       }).join("")
     + '</ul></section>';
 
@@ -774,8 +797,10 @@ function renderArticle(slug){
 /* ================= navegação ================= */
 function route(){
   var m = location.hash.match(/^#\/materia\/(.+)$/);
+  var slug = null;
+  if(m){ try{ slug = decodeURIComponent(m[1]); }catch(e){ slug = null; } }
   var render = function(){
-    if(m){ renderArticle(decodeURIComponent(m[1])); }
+    if(slug){ renderArticle(slug); }
     else { document.title = "WORLD MONITOR — O mundo em perspectiva"; renderHome(); }
     updateProgress();
   };
